@@ -26,13 +26,16 @@ application runtime stays unchanged.
 To build the 6.0.21 release candidate locally for the host architecture, run
 
 ```sh
-docker build --build-arg UOS_SERVER_VERSION=6.0.21 -t unifi-os-server-docker:6.0.21 .
+docker build --build-arg UOS_SERVER_VERSION=6.0.21 -t unifi-os-server-docker:6.0.21-rc.1 .
 ```
 
 Set `push` to `false` in the workflow for a build without publishing. Each
 published version gets its own image tag. Only the version selected by
 `LATEST_VERSION` in the workflow (currently 5.1.42) also updates `latest`.
-Custom installer URLs require a single explicit version.
+For a prerelease, set `image_tag` on the upstream version in `installers.json`.
+The Git tag `v6.0.21-rc.1` publishes the Docker tag `6.0.21-rc.1` using the
+6.0.21 installer and runtime version. Custom installer URLs require a single
+explicit version.
 
 ## Node.js security patch
 

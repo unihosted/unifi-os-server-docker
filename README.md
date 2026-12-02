@@ -88,7 +88,7 @@ docker compose up -d --no-deps unifi-os-server
 ```
 
 UniFi OS Server **6.0.21** is an opt-in release candidate with Network
-**10.6.109**. Its image tag is `:6.0.21` and the stable tag `:latest` tracks
+**10.6.109**. Its image tag is `:6.0.21-rc.1` and the stable tag `:latest` tracks
 5.1.42. The first 6.0.21 start updates ownership of the existing PostgreSQL
 cluster. To roll back to 5.1.42, restore the pre-upgrade volumes and matching
 image together. [Ubiquiti release notes](https://community.ui.com/releases/UniFi-OS-Server-6-0-21/93888caf-da53-4444-9648-4a34d7d1375a)

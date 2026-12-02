@@ -12,7 +12,7 @@ on:
         required: false
         default: ""
       uos_server_version:
-        description: "UniFi OS Server version, or all to rebuild every supported version"
+        description: "UniFi OS Server version, image tag, or all to rebuild every supported version"
         required: true
         default: "all"
       image_name:
@@ -69,11 +69,15 @@ jobs:
             fi
             mapfile -t VERSIONS < <(jq -r 'keys[]' installers.json | sort -V)
           else
-            VERSIONS=("$VERSION")
+            # A Git prerelease tag selects its upstream installer version.
+            INSTALLER_VERSION=$(jq -r --arg v "$VERSION" \
+              'to_entries[] | select(.value.image_tag == $v) | .key' installers.json)
+            VERSIONS=("${INSTALLER_VERSION:-$VERSION}")
           fi
 
           INCLUDES="[]"
           for VERSION in "${VERSIONS[@]}"; do
+            IMAGE_TAG=$(jq -r --arg v "$VERSION" '.[$v].image_tag // $v' installers.json)
             URL_AMD64="${CUSTOM_URL_AMD64:-$(jq -r --arg v "$VERSION" '.[$v].amd64 // empty' installers.json)}"
             URL_ARM64="${CUSTOM_URL_ARM64:-$(jq -r --arg v "$VERSION" '.[$v].arm64 // empty' installers.json)}"
             if [[ -z "$URL_AMD64" && -z "$URL_ARM64" ]]; then
@@ -81,17 +85,17 @@ jobs:
               exit 1
             fi
             if [[ -n "$URL_AMD64" ]]; then
-              INCLUDES=$(echo "$INCLUDES" | jq -c --arg v "$VERSION" --arg u "$URL_AMD64" \
-                '. + [{"version": $v, "platform": "linux/amd64", "arch_suffix": "amd64", "installer_url": $u}]')
+              INCLUDES=$(echo "$INCLUDES" | jq -c --arg v "$VERSION" --arg tag "$IMAGE_TAG" --arg u "$URL_AMD64" \
+                '. + [{"version": $v, "tag": $tag, "platform": "linux/amd64", "arch_suffix": "amd64", "installer_url": $u}]')
             fi
             if [[ -n "$URL_ARM64" ]]; then
-              INCLUDES=$(echo "$INCLUDES" | jq -c --arg v "$VERSION" --arg u "$URL_ARM64" \
-                '. + [{"version": $v, "platform": "linux/arm64", "arch_suffix": "arm64", "installer_url": $u}]')
+              INCLUDES=$(echo "$INCLUDES" | jq -c --arg v "$VERSION" --arg tag "$IMAGE_TAG" --arg u "$URL_ARM64" \
+                '. + [{"version": $v, "tag": $tag, "platform": "linux/arm64", "arch_suffix": "arm64", "installer_url": $u}]')
             fi
           done
 
           echo "include=$INCLUDES" >> "$GITHUB_OUTPUT"
-          echo "$INCLUDES" | jq -r '.[] | "Building \(.version) for \(.platform)"'
+          echo "$INCLUDES" | jq -r '.[] | "Building \(.tag) for \(.platform)"'
 
   build:
     needs: matrix
@@ -140,7 +144,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           push: ${{ steps.vars.outputs.push == 'true' }}
           tags: |
-            ${{ steps.vars.outputs.ghcr_image }}:${{ matrix.version }}-${{ matrix.arch_suffix }}
+            ${{ steps.vars.outputs.ghcr_image }}:${{ matrix.tag }}-${{ matrix.arch_suffix }}
           build-args: |
             INSTALLER_URL_AMD64=${{ matrix.installer_url }}
             INSTALLER_URL_ARM64=${{ matrix.installer_url }}
@@ -175,16 +179,16 @@ jobs:
           IMAGE="${{ steps.vars.outputs.ghcr_image }}"
           INCLUDE='${{ needs.matrix.outputs.include }}'
 
-          VERSIONS=$(echo "$INCLUDE" | jq -r '.[].version' | sort -u)
-          for VERSION in $VERSIONS; do
-            mapfile -t SOURCES < <(echo "$INCLUDE" | jq -r --arg v "$VERSION" --arg image "$IMAGE" \
-              '.[] | select(.version == $v) | "\($image):\($v)-\(.arch_suffix)"')
-            TAGS=(-t "${IMAGE}:${VERSION}")
-            if [[ "$VERSION" == "$LATEST_VERSION" ]]; then
+          IMAGE_TAGS=$(echo "$INCLUDE" | jq -r '.[].tag' | sort -u)
+          for TAG in $IMAGE_TAGS; do
+            mapfile -t SOURCES < <(echo "$INCLUDE" | jq -r --arg v "$TAG" --arg image "$IMAGE" \
+              '.[] | select(.tag == $v) | "\($image):\($v)-\(.arch_suffix)"')
+            TAGS=(-t "${IMAGE}:${TAG}")
+            if [[ "$TAG" == "$LATEST_VERSION" ]]; then
               TAGS+=(-t "${IMAGE}:latest")
             fi
 
-            echo "Creating manifest ${IMAGE}:${VERSION} from:"
+            echo "Creating manifest ${IMAGE}:${TAG} from:"
             printf '%s\n' "${SOURCES[@]}"
 
             docker buildx imagetools create \
@@ -199,8 +203,8 @@ jobs:
           {
             echo "### Published"
             echo "$INCLUDE" | jq -r --arg image "$IMAGE" \
-              'group_by(.version)[] | "- `\($image):\(.[0].version)` (\(map(.platform) | join(", ")))"'
-            if jq -e --arg v "$LATEST_VERSION" 'any(.[]; .version == $v)' <<< "$INCLUDE" > /dev/null; then
+              'group_by(.tag)[] | "- `\($image):\(.[0].tag)` (\(map(.platform) | join(", ")))"'
+            if jq -e --arg v "$LATEST_VERSION" 'any(.[]; .tag == $v)' <<< "$INCLUDE" > /dev/null; then
               echo "- \`${IMAGE}:latest\` → $LATEST_VERSION"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
