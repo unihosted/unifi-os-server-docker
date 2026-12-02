@@ -131,6 +131,9 @@ ENV UOS_SERVER_VERSION="${UOS_SERVER_VERSION}" \
     APP_MODEL="UOSSERVER" \
     PRODUCT_NAME="UniFi OS Server"
 
+# Tell systemd PID 1 to use its container shutdown path.
+ENV container=docker
+
 STOPSIGNAL SIGRTMIN+3
 
 ENTRYPOINT ["/root/uos-entrypoint.sh"]
