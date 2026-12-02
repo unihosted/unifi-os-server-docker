@@ -7,11 +7,13 @@
 # ---------------------------------------------------------------------------
 # Stage 1 – extract the UniFi OS Server rootfs from the installer binary
 # ---------------------------------------------------------------------------
+ARG UOS_SERVER_VERSION="5.1.42"
 FROM ubuntu:22.04 AS extractor
 
 ARG TARGETARCH
-ARG INSTALLER_URL_AMD64="https://fw-download.ubnt.com/data/unifi-os-server/5172-linux-x64-5.1.42-12e9e3cf-8f8b-4e54-928c-76b80a10c8a4.42-x64"
-ARG INSTALLER_URL_ARM64="https://fw-download.ubnt.com/data/unifi-os-server/f730-linux-arm64-5.1.42-d2bca8bd-d6fc-4d20-99e5-b78235843c2f.42-arm64"
+ARG UOS_SERVER_VERSION
+ARG INSTALLER_URL_AMD64
+ARG INSTALLER_URL_ARM64
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         binwalk jq p7zip-full curl ca-certificates xz-utils \
@@ -19,12 +21,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /build
 
-RUN if [ "$TARGETARCH" = "arm64" ]; then \
-      URL="$INSTALLER_URL_ARM64"; \
-    else \
-      URL="$INSTALLER_URL_AMD64"; \
-    fi && \
-    [ -n "$URL" ] || { echo "No installer URL for $TARGETARCH"; exit 1; } && \
+RUN --mount=type=bind,source=installers.json,target=/build/installers.json \
+    set -eu; \
+    case "$TARGETARCH" in \
+      amd64) URL="${INSTALLER_URL_AMD64:-}" ;; \
+      arm64) URL="${INSTALLER_URL_ARM64:-}" ;; \
+      *) echo "Unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    if [ -z "$URL" ]; then \
+      URL=$(jq -er --arg v "$UOS_SERVER_VERSION" --arg a "$TARGETARCH" '.[$v][$a] // empty' installers.json) || \
+        { echo "No installer for $UOS_SERVER_VERSION on $TARGETARCH" >&2; exit 1; }; \
+    fi; \
     curl -fL --retry 5 --retry-delay 2 -o installer.bin "$URL"
 
 RUN binwalk --run-as=root -e installer.bin
@@ -135,7 +142,7 @@ FROM scratch
 
 COPY --from=extractor /rootfs /
 
-ARG UOS_SERVER_VERSION="5.1.42"
+ARG UOS_SERVER_VERSION
 
 ENV UOS_SERVER_VERSION="${UOS_SERVER_VERSION}" \
     APP_VERSION="${UOS_SERVER_VERSION}" \

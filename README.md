@@ -71,6 +71,28 @@ networks:
   unifi-os-server-network:
 ```
 
+## Upgrading UniFi OS Server
+
+The OS update button sends a firmware request to Ubiquiti's host supervisor.
+Docker Compose manages the OS image in this deployment. Finish the console
+setup wizard before upgrading a deployment whose Network data you want to keep.
+On a 5.1.42 console with setup still pending, Network recreated the default site
+during the 6.0.21 upgrade. Take a UniFi backup and a consistent snapshot of the
+mounted data and MongoDB storage.
+Pin the desired image tag in Compose and recreate the main service with the
+same volumes and MongoDB settings.
+
+```sh
+docker compose pull unifi-os-server
+docker compose up -d --no-deps unifi-os-server
+```
+
+UniFi OS Server **6.0.21** is an opt-in release candidate with Network
+**10.6.109**. Its image tag is `:6.0.21` and the stable tag `:latest` tracks
+5.1.42. The first 6.0.21 start updates ownership of the existing PostgreSQL
+cluster. To roll back to 5.1.42, restore the pre-upgrade volumes and matching
+image together. [Ubiquiti release notes](https://community.ui.com/releases/UniFi-OS-Server-6-0-21/93888caf-da53-4444-9648-4a34d7d1375a)
+
 ## What's inside
 
 ![UniFi OS Server services and log output](docs/images/services.png)
@@ -84,6 +106,10 @@ The `MONGO_INTERNAL` environment variable selects the mode: `"false"` (default)
 uses external MongoDB, as in the Compose example; `"true"` uses UniFi Network's
 bundled MongoDB. For bundled MongoDB, remove the `unifi-os-server-mongodb` service
 and its `depends_on` entry.
+
+On 6.0.21, Network 10.6.109 also starts a local MongoDB service for its migration
+component. With `MONGO_INTERNAL=false`, Network still reads and writes its
+application data on the configured external MongoDB server.
 
 ## Container logs
 

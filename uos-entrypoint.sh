@@ -88,6 +88,14 @@ case "$ARCH" in
         ;;
 esac
 
+version="$APP_VERSION"
+if [[ "$UOS_SERVER_VERSION" == 6.* ]]; then
+    version="v${APP_VERSION#v}"
+    if [ "$ARCH" = arm64 ]; then
+        FIRMWARE_PLATFORM="linux-arm64"
+    fi
+fi
+
 log "Setting FIRMWARE_PLATFORM to $FIRMWARE_PLATFORM"
 log "Setting PRODUCT_NAME to $PRODUCT_NAME"
 log "Setting APP_MODEL to $APP_MODEL"
@@ -99,7 +107,7 @@ echo "$APP_MODEL" > /usr/lib/app_model
 
 # Protect Server mounts /usr/lib/version itself.
 if [ "$APP_MODEL" != "PROTECT_SERVER" ]; then
-    echo "$APP_MODEL.0000000.$APP_VERSION.0000000.000000.0000" > /usr/lib/version
+    echo "$APP_MODEL.0000000.$version.0000000.000000.0000" > /usr/lib/version
 fi
 
 # ---------------------------------------------------------------------------
@@ -128,6 +136,35 @@ fi
 # 4. Service log & data directories
 # ---------------------------------------------------------------------------
 
+if [[ "$UOS_SERVER_VERSION" == 6.* ]]; then
+    # Keep the existing Docker volumes across the Trixie transition. UniFi
+    # Core now reads its previous firmware directory under /persistent.
+    if [ ! -e /persistent ]; then
+        mkdir -p /data/uos-persistent || exit 1
+        ln -sT /data/uos-persistent /persistent || exit 1
+    fi
+    mkdir -p /persistent/.config /data/unifi-core/firmware || exit 1
+    if [ ! -e /persistent/unifi-core ]; then
+        ln -s /data/unifi-core/firmware /persistent/unifi-core || exit 1
+    fi
+
+    # PostgreSQL changed UID from 10100 to 100. Only mark the conversion
+    # complete after the whole cluster was visited so a restart can retry.
+    pg_cluster=/data/postgresql/14/main
+    if [ -d "$pg_cluster" ] && [ ! -f "$pg_cluster/.docker-uid-migrated" ]; then
+        chown -hR --from=10100 postgres:postgres "$pg_cluster" || exit 1
+        runuser -u postgres -- touch "$pg_cluster/.docker-uid-migrated" || exit 1
+    fi
+
+    # Both Network and its MongoDB unit must use the existing Network volume.
+    if [ ! -d /var/lib/unifi ]; then
+        install -d -m 0750 -o unifi -g unifi /var/lib/unifi || exit 1
+    fi
+    sed -i -e 's|^UNIFI_DATA_DIR=.*|UNIFI_DATA_DIR=/var/lib/unifi|' \
+           -e 's|^UNIFI_MONGODB_DATA_DIR=.*|UNIFI_MONGODB_DATA_DIR=/var/lib/unifi/db|' \
+           /etc/default/unifi || exit 1
+fi
+
 ensure_dir "/var/log/nginx"     "nginx:nginx"
 ensure_dir "/var/log/mongodb"   "mongodb:mongodb"
 ensure_dir "/var/log/rabbitmq"  "rabbitmq:rabbitmq"
@@ -150,7 +187,7 @@ set_unifi_property "system_ip" "$UOS_SYSTEM_IP"
 
 # MONGO_INTERNAL=true  → let the UniFi Network App manage its own mongod
 #                       (port 27117, dbpath /usr/lib/unifi/data/db)
-# MONGO_INTERNAL=false → use an external MongoDB (default, removes internal mongod)
+# MONGO_INTERNAL=false → use an external MongoDB (default)
 MONGO_INTERNAL="${MONGO_INTERNAL:-false}"
 
 if [ "$MONGO_INTERNAL" = "false" ]; then
@@ -177,7 +214,9 @@ if [ "$MONGO_INTERNAL" = "false" ]; then
     set_unifi_property "db.mongo.uri" "${MONGO_URI}/ace?${MONGO_PARAMS}"
     set_unifi_property "statdb.mongo.uri" "${MONGO_URI}/ace_stat?${MONGO_PARAMS}"
 
-    if [ -f "/usr/bin/mongod" ]; then
+    # Network 10.6 starts unifi-mongodb for its migration service even when
+    # the application databases live on the external server.
+    if [ ! -f /lib/systemd/system/unifi-mongodb.service ] && [ -f /usr/bin/mongod ]; then
         log "Removing internal mongod binary"
         rm -f /usr/bin/mongod
     fi

@@ -11,21 +11,28 @@ The [Dockerfile](../Dockerfile) downloads the official Ubiquiti installer,
 extracts its embedded OCI image, and packages the filesystem for Docker. The
 entrypoint configures MongoDB, networking, and PostgreSQL before starting systemd.
 The [build-image workflow](../.github/workflows/build-image.yml) automates image
-builds and publishing.
+builds and publishing. Both read the per-architecture installer URLs from
+[`installers.json`](../installers.json).
 
 ## Supported versions
 
 Every version uses the same Dockerfile, entrypoint, and log forwarder. The
 `build-image` workflow defaults to `uos_server_version: all`, rebuilding 4.3.6,
-5.0.6, 5.1.15, 5.1.19, 5.1.21, 5.1.37, 5.1.40, and 5.1.42 from the selected Git
+5.0.6, 5.1.15, 5.1.19, 5.1.21, 5.1.37, 5.1.40, 5.1.42, and 6.0.21 from the selected Git
 ref. All have amd64 and arm64 builds except 4.3.6, which has only amd64.
 Older releases that only bundle Node 22 receive Node 24 for the forwarder; their
 application runtime stays unchanged.
 
-Set `push` to `false` for a build without publishing. When publishing all versions,
-each version gets its own image tag and `latest` points to the newest selected
-version (currently 5.1.42). You can also select one version or build a release tag;
-custom installer URLs require a single explicit version.
+To build the 6.0.21 release candidate locally for the host architecture, run
+
+```sh
+docker build --build-arg UOS_SERVER_VERSION=6.0.21 -t unifi-os-server-docker:6.0.21 .
+```
+
+Set `push` to `false` in the workflow for a build without publishing. Each
+published version gets its own image tag. Only the version selected by
+`LATEST_VERSION` in the workflow (currently 5.1.42) also updates `latest`.
+Custom installer URLs require a single explicit version.
 
 ## Node.js security patch
 

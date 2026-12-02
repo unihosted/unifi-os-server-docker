@@ -35,14 +35,17 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
+  # Only this stable release may publish the floating tag.
+  LATEST_VERSION: "5.1.42"
 
 jobs:
   matrix:
     runs-on: ubuntu-latest
     outputs:
       include: ${{ steps.set-matrix.outputs.include }}
-      latest_version: ${{ steps.set-matrix.outputs.latest_version }}
     steps:
+      - uses: actions/checkout@v4
+
       - name: Build platform matrix
         id: set-matrix
         shell: bash
@@ -59,40 +62,20 @@ jobs:
             VERSION="$REQUESTED_VERSION"
           fi
 
-          declare -A VERSION_URLS_AMD64=(
-            ["4.3.6"]="https://fw-download.ubnt.com/data/unifi-os-server/2f3a-linux-x64-4.3.6-be3b4ae0-6bcd-435d-b893-e93da668b9d0.6-x64"
-            ["5.0.6"]="https://fw-download.ubnt.com/data/unifi-os-server/1856-linux-x64-5.0.6-33f4990f-6c68-4e72-9d9c-477496c22450.6-x64"
-            ["5.1.15"]="https://fw-download.ubnt.com/data/unifi-os-server/24e0-linux-x64-5.1.15-926621de-c9d7-48cd-8921-a0ff3eebd3f4.15-x64"
-            ["5.1.19"]="https://fw-download.ubnt.com/data/unifi-os-server/b828-linux-x64-5.1.19-e38d0b0e-b462-403d-9861-f57f25772106.19-x64"
-            ["5.1.21"]="https://fw-download.ubnt.com/data/unifi-os-server/f5e2-linux-x64-5.1.21-a400c9c6-8328-4634-b223-ebfcf742720a.21-x64"
-            ["5.1.37"]="https://fw-download.ubnt.com/data/unifi-os-server/9aee-linux-x64-5.1.37-a88d909c-2ac0-43f8-bb22-2bff3b673cbb.37-x64"
-            ["5.1.40"]="https://fw-download.ubnt.com/data/unifi-os-server/0e7e-linux-x64-5.1.40-149c6209-9218-4925-86d2-227b6b92f94d.40-x64"
-            ["5.1.42"]="https://fw-download.ubnt.com/data/unifi-os-server/5172-linux-x64-5.1.42-12e9e3cf-8f8b-4e54-928c-76b80a10c8a4.42-x64"
-          )
-          declare -A VERSION_URLS_ARM64=(
-            ["5.0.6"]="https://fw-download.ubnt.com/data/unifi-os-server/df5b-linux-arm64-5.0.6-f35e944c-f4b6-4190-93a8-be61b96c58f4.6-arm64"
-            ["5.1.15"]="https://fw-download.ubnt.com/data/unifi-os-server/adc4-linux-arm64-5.1.15-53ab1f2c-4cd5-4a5f-b750-d1aa35679b4f.15-arm64"
-            ["5.1.19"]="https://fw-download.ubnt.com/data/unifi-os-server/e027-linux-arm64-5.1.19-ebdd998e-306a-4880-af41-2bdc50e91e70.19-arm64"
-            ["5.1.21"]="https://fw-download.ubnt.com/data/unifi-os-server/162a-linux-arm64-5.1.21-c2775845-975c-453d-88f4-f9061329b27e.21-arm64"
-            ["5.1.37"]="https://fw-download.ubnt.com/data/unifi-os-server/e060-linux-arm64-5.1.37-eafe439e-ca8f-4aeb-bd82-85d2edf345ff.37-arm64"
-            ["5.1.40"]="https://fw-download.ubnt.com/data/unifi-os-server/e9d4-linux-arm64-5.1.40-b56d3f74-e1eb-454d-a8e7-6d7ccf8293c8.40-arm64"
-            ["5.1.42"]="https://fw-download.ubnt.com/data/unifi-os-server/f730-linux-arm64-5.1.42-d2bca8bd-d6fc-4d20-99e5-b78235843c2f.42-arm64"
-          )
-
           if [[ "$VERSION" == all ]]; then
             if [[ -n "$CUSTOM_URL_AMD64" || -n "$CUSTOM_URL_ARM64" ]]; then
               echo "Custom installer URLs require a single explicit version" >&2
               exit 1
             fi
-            mapfile -t VERSIONS < <(printf '%s\n' "${!VERSION_URLS_AMD64[@]}" "${!VERSION_URLS_ARM64[@]}" | sort -Vu)
+            mapfile -t VERSIONS < <(jq -r 'keys[]' installers.json | sort -V)
           else
             VERSIONS=("$VERSION")
           fi
 
           INCLUDES="[]"
           for VERSION in "${VERSIONS[@]}"; do
-            URL_AMD64="${CUSTOM_URL_AMD64:-${VERSION_URLS_AMD64[$VERSION]:-}}"
-            URL_ARM64="${CUSTOM_URL_ARM64:-${VERSION_URLS_ARM64[$VERSION]:-}}"
+            URL_AMD64="${CUSTOM_URL_AMD64:-$(jq -r --arg v "$VERSION" '.[$v].amd64 // empty' installers.json)}"
+            URL_ARM64="${CUSTOM_URL_ARM64:-$(jq -r --arg v "$VERSION" '.[$v].arm64 // empty' installers.json)}"
             if [[ -z "$URL_AMD64" && -z "$URL_ARM64" ]]; then
               echo "No installer URLs configured for $VERSION" >&2
               exit 1
@@ -107,10 +90,7 @@ jobs:
             fi
           done
 
-          {
-            echo "include=$INCLUDES"
-            echo "latest_version=${VERSIONS[-1]}"
-          } >> "$GITHUB_OUTPUT"
+          echo "include=$INCLUDES" >> "$GITHUB_OUTPUT"
           echo "$INCLUDES" | jq -r '.[] | "Building \(.version) for \(.platform)"'
 
   build:
@@ -190,8 +170,6 @@ jobs:
 
       - name: Create multi-arch manifest
         shell: bash
-        env:
-          LATEST_VERSION: ${{ needs.matrix.outputs.latest_version }}
         run: |
           set -euo pipefail
           IMAGE="${{ steps.vars.outputs.ghcr_image }}"
@@ -222,5 +200,7 @@ jobs:
             echo "### Published"
             echo "$INCLUDE" | jq -r --arg image "$IMAGE" \
               'group_by(.version)[] | "- `\($image):\(.[0].version)` (\(map(.platform) | join(", ")))"'
-            echo "- \`${IMAGE}:latest\` → ${{ needs.matrix.outputs.latest_version }}"
+            if jq -e --arg v "$LATEST_VERSION" 'any(.[]; .version == $v)' <<< "$INCLUDE" > /dev/null; then
+              echo "- \`${IMAGE}:latest\` → $LATEST_VERSION"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
