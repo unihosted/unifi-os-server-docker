@@ -126,6 +126,101 @@ Remote logins are then limited to the `postgres` role and need its password
 (`scram-sha-256`). Remove the variable to return to the default. Keep the port
 published on `127.0.0.1` only, as in the Compose example.
 
+### Switching an existing install to password login
+
+> [!WARNING]
+> **Disclaimer:** You follow these steps at your own risk. Changing database access
+> on a running install can break tools that connect to it and, if something goes
+> wrong, can cause downtime or data loss. This project and its maintainers provide
+> these instructions as-is, without warranty, and accept no responsibility for any
+> damage, data loss, or downtime that results from following them.
+
+> [!IMPORTANT]
+> **Back up your data folders before you start. We strongly recommend not skipping
+> this step.** Without a backup, a failed change may not be recoverable.
+
+UniFi's own services connect locally and are not affected. Only tools that reach
+PostgreSQL over the network change, such as database clients, backup scripts, or
+dashboards.
+
+0. **Back up the container's folders.** Stop the container first so the copy is
+   consistent, then archive every folder mounted in the Compose file (`./docker`
+   in the example, which holds `uos`, `data`, and `mongodb`):
+
+   ```sh
+   docker compose stop
+   sudo tar -czpf unifi-backup-$(date +%Y%m%d-%H%M%S).tar.gz ./docker
+   docker compose start
+   ```
+
+   Check that the archive exists and is not empty before you continue. Keep it
+   until you have confirmed everything works. A UniFi backup from the web UI
+   (Settings → Backups) is a useful extra copy, not a replacement.
+
+1. Find those tools. After the switch they must log in as `postgres` with the new
+   password; other roles can no longer log in remotely.
+2. Put the password in a `.env` file next to `docker-compose.yaml`, so it stays out
+   of the Compose file:
+
+   ```sh
+   echo "UOS_POSTGRES_PASSWORD=$(openssl rand -base64 24)" >> .env
+   chmod 600 .env
+   ```
+
+3. Pass it to the container:
+
+   ```yaml
+       environment:
+         UOS_POSTGRES_PASSWORD: ${UOS_POSTGRES_PASSWORD}
+   ```
+
+4. Recreate the container. A plain restart does not apply a changed environment:
+
+   ```sh
+   docker compose up -d
+   ```
+
+5. Check the log for the password line:
+
+   ```sh
+   docker logs unifi-os-server 2>&1 | grep "PostgreSQL: exposed"
+   ```
+
+   It should end with `(password required)`. If it says
+   `could not set the PostgreSQL password` instead, remote logins will fail. Check
+   `docker logs unifi-os-server` for PostgreSQL errors, then run
+   `docker compose up -d --force-recreate`.
+
+6. Confirm a login without the password is rejected and one with it works:
+
+   ```sh
+   docker run --rm --network host --entrypoint psql \
+     ghcr.io/unihosted/unifi-os-server-docker:latest \
+     "host=127.0.0.1 user=postgres dbname=postgres" -w -tAc "select 1"
+   docker run --rm --network host --entrypoint psql -e PGPASSWORD="<password>" \
+     ghcr.io/unihosted/unifi-os-server-docker:latest \
+     "host=127.0.0.1 user=postgres dbname=postgres" -w -tAc "select 1"
+   ```
+
+   The first should fail with `no password supplied`; the second prints `1`.
+
+7. Update your tools to use `postgres` and the new password.
+
+To undo the switch, remove `UOS_POSTGRES_PASSWORD` and run `docker compose up -d`
+again; passwordless remote logins return.
+
+If something else went wrong, restore the backup from step 0:
+
+```sh
+docker compose down
+sudo mv ./docker ./docker.failed
+sudo tar -xzpf unifi-backup-<timestamp>.tar.gz
+docker compose up -d
+```
+
+Remove `UOS_POSTGRES_PASSWORD` from the Compose file before you start the restored
+install, unless you want to try the switch again.
+
 **`no-new-privileges` must be off for this container.** UniFi OS services run as
 separate users and use `sudo`. If your Docker daemon sets `"no-new-privileges": true`,
 services such as `ulp-go` fail with `sudo: effective uid is not 0` and the web UI
