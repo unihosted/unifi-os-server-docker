@@ -110,6 +110,40 @@ Set it back to `"text"` for readable output.
 See the [logging reference](docs/logging.md) for JSON fields, collector examples,
 filtering, and log-size limits.
 
+## Security
+
+**PostgreSQL accepts logins without a password by default.** The entrypoint makes it
+listen on all interfaces with a `trust` rule, so anything that can reach port 5432,
+including other containers on the same Docker network, can log in. To require a
+password instead, set `UOS_POSTGRES_PASSWORD`:
+
+```yaml
+    environment:
+      UOS_POSTGRES_PASSWORD: "change-me"
+```
+
+Remote logins are then limited to the `postgres` role and need its password
+(`scram-sha-256`). Remove the variable to return to the default. Keep the port
+published on `127.0.0.1` only, as in the Compose example.
+
+**`no-new-privileges` must be off for this container.** UniFi OS services run as
+separate users and use `sudo`. If your Docker daemon sets `"no-new-privileges": true`,
+services such as `ulp-go` fail with `sudo: effective uid is not 0` and the web UI
+stays on "Please wait". Turn it off for this service only:
+
+```yaml
+    security_opt:
+      - no-new-privileges:false
+```
+
+**Isolate the container.** It needs `NET_ADMIN`, `NET_RAW`, `cgroup: host`, and the
+host's `/sys/fs/cgroup`, which give it more reach than a typical container. Run it on
+a dedicated Docker host or VM, and publish only the ports you use.
+
+**MongoDB has no authentication in the Compose example.** Keep the
+`unifi-os-server-mongodb` service off shared networks, or set `MONGO_USER` and
+`MONGO_PASS` against a MongoDB with authentication enabled.
+
 ## Patched CVEs
 
 UniFi Network starts with `-XX:-UseBASE64Intrinsics` to mitigate
