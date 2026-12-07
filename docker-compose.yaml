@@ -26,12 +26,19 @@ services:
       - ./docker/uos:/var/lib/uosserver
       - ./docker/uos:/var/lib/unifi
       - ./docker/data/:/data
+      - ./docker/tmp:/tmp
+      - ./docker/network-tmp:/var/opt/unifi/tmp
+      - ./docker/journal:/var/log/journal
+    configs:
+      - source: unifi-storage
+        target: /etc/systemd/system/unifi.service.d/90-disk-storage.conf
+      - source: journal-storage
+        target: /etc/systemd/journald.conf.d/90-disk-storage.conf
+      - source: storage-retention
+        target: /etc/tmpfiles.d/90-unifi-storage.conf
     tmpfs:
       - /run:exec
       - /run/lock
-      - /tmp:exec
-      - /var/log/journal
-      - /var/opt/unifi/tmp:size=64m
       - /data/unifi-core/config/http
     networks:
       - unifi-os-server-network
@@ -53,3 +60,21 @@ services:
 
 networks:
   unifi-os-server-network:
+
+configs:
+  unifi-storage:
+    content: |
+      [Service]
+      Environment=UNIFI_TMPFS_DIR=/run/unifi-network-tmpfs
+  journal-storage:
+    content: |
+      [Journal]
+      Storage=persistent
+      SystemMaxUse=256M
+      RuntimeMaxUse=256M
+      MaxRetentionSec=14day
+  storage-retention:
+    content: |
+      d /var/opt/unifi/tmp 1777 root root -
+      e /var/opt/unifi/tmp/logs/remote - - - 14d
+      e /tmp/.unifi-*/export-* - - - 14d

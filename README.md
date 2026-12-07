@@ -6,7 +6,7 @@ Ubiquiti's installer for Docker, with persistent storage and readable service lo
 
 ## Quick Start
 
-Save the Compose configuration below as `docker-compose.yaml`. Set `UOS_SYSTEM_IP`
+Use a Docker Compose version that supports inline configs. Save the Compose configuration below as `docker-compose.yaml`. Set `UOS_SYSTEM_IP`
 to the host IP your UniFi devices can reach, then run `docker compose up -d`.
 Open `https://localhost:11443` on the Docker host once the container is ready.
 The example uses a separate MongoDB container; [bundled MongoDB is also available](#whats-inside).
@@ -40,12 +40,19 @@ services:
       - ./docker/uos:/var/lib/uosserver
       - ./docker/uos:/var/lib/unifi
       - ./docker/data/:/data
+      - ./docker/tmp:/tmp
+      - ./docker/network-tmp:/var/opt/unifi/tmp
+      - ./docker/journal:/var/log/journal
+    configs:
+      - source: unifi-storage
+        target: /etc/systemd/system/unifi.service.d/90-disk-storage.conf
+      - source: journal-storage
+        target: /etc/systemd/journald.conf.d/90-disk-storage.conf
+      - source: storage-retention
+        target: /etc/tmpfiles.d/90-unifi-storage.conf
     tmpfs:
       - /run:exec
       - /run/lock
-      - /tmp:exec
-      - /var/log/journal
-      - /var/opt/unifi/tmp:size=64m
       - /data/unifi-core/config/http
     networks:
       - unifi-os-server-network
@@ -69,6 +76,42 @@ services:
 
 networks:
   unifi-os-server-network:
+
+configs:
+  unifi-storage:
+    content: |
+      [Service]
+      Environment=UNIFI_TMPFS_DIR=/run/unifi-network-tmpfs
+  journal-storage:
+    content: |
+      [Journal]
+      Storage=persistent
+      SystemMaxUse=256M
+      RuntimeMaxUse=256M
+      MaxRetentionSec=14day
+  storage-retention:
+    content: |
+      d /var/opt/unifi/tmp 1777 root root -
+      e /var/opt/unifi/tmp/logs/remote - - - 14d
+      e /tmp/.unifi-*/export-* - - - 14d
+```
+
+## Log and temporary storage
+
+Compose stores temporary exports in `./docker/tmp`, remote device logs in
+`./docker/network-tmp/logs/remote`, and the systemd journal in `./docker/journal`.
+The UniFi service directs its package helper's temporary mount to
+`/run/unifi-network-tmpfs`. The journal has a 256 MiB budget and 14-day
+retention. The systemd cleanup timer expires inactive remote logs and temporary
+export files after 14 days.
+
+On an existing deployment, copy any RAM-backed logs or temporary files you want
+to keep before recreating the container. After UniFi starts, check the effective
+filesystems and journal usage with these commands.
+
+```sh
+docker compose exec unifi-os-server df -hT /tmp /var/opt/unifi/tmp /var/log/journal
+docker compose exec unifi-os-server journalctl --disk-usage
 ```
 
 ## What's inside
