@@ -199,10 +199,15 @@ fi
 # 6. PostgreSQL — expose on all interfaces for Docker port mapping
 # ---------------------------------------------------------------------------
 
+# By default any client can log in without a password (trust), as in earlier
+# versions. Set UOS_POSTGRES_PASSWORD to require that password instead: remote
+# logins are then limited to the postgres role with scram-sha-256.
 # listen_addresses requires a restart (reload is not enough).
 (
     PG_CONF="/etc/postgresql/14/main/postgresql.conf"
     PG_HBA="/etc/postgresql/14/main/pg_hba.conf"
+    TRUST_RULE="host all all 0.0.0.0/0 trust"
+    PASSWORD_RULE="host all postgres 0.0.0.0/0 scram-sha-256"
 
     log "PostgreSQL exposure worker started"
     while [ ! -f "$PG_CONF" ]; do sleep 5; done
@@ -213,15 +218,34 @@ fi
         echo "listen_addresses = '*'" >> "$PG_CONF"
     fi
 
-    if ! grep -q "^host all all 0.0.0.0/0" "$PG_HBA" 2>/dev/null; then
-        echo "host all all 0.0.0.0/0 trust" >> "$PG_HBA"
+    if [ -n "${UOS_POSTGRES_PASSWORD}" ]; then
+        # Remove the trust rule an earlier start may have left (the file
+        # survives a container restart, but not a recreate).
+        sed -i '/^host all all 0\.0\.0\.0\/0 trust/d' "$PG_HBA"
+        grep -qxF "$PASSWORD_RULE" "$PG_HBA" || echo "$PASSWORD_RULE" >> "$PG_HBA"
+    else
+        sed -i '/^host all postgres 0\.0\.0\.0\/0 scram-sha-256/d' "$PG_HBA"
+        grep -q "^host all all 0.0.0.0/0" "$PG_HBA" || echo "$TRUST_RULE" >> "$PG_HBA"
     fi
 
     # Wait for systemd to be up, then restart PostgreSQL to pick up listen_addresses
     while ! systemctl is-system-running 2>/dev/null | grep -qE "running|degraded"; do sleep 2; done
     systemctl restart postgresql@14-main 2>/dev/null || systemctl restart postgresql 2>/dev/null || true
 
-    log "PostgreSQL: exposed on port 5432"
+    if [ -z "${UOS_POSTGRES_PASSWORD}" ]; then
+        log "PostgreSQL: exposed on port 5432"
+        exit 0
+    fi
+
+    # Send the password on stdin so it never appears in a process list.
+    escaped_pass="${UOS_POSTGRES_PASSWORD//\'/\'\'}"
+    if ! printf "ALTER ROLE postgres PASSWORD '%s';\n" "$escaped_pass" | \
+            sudo -u postgres psql -q -v ON_ERROR_STOP=1 >/dev/null 2>&1; then
+        log "ERROR: could not set the PostgreSQL password; remote logins will fail"
+        exit 1
+    fi
+
+    log "PostgreSQL: exposed on port 5432 (password required)"
 ) &
 
 # ---------------------------------------------------------------------------
