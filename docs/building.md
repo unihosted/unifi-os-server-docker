@@ -17,14 +17,14 @@ builds and publishing.
 
 Every version uses the same Dockerfile, entrypoint, and log forwarder. The
 `build-image` workflow defaults to `uos_server_version: all`, rebuilding 4.3.6,
-5.0.6, 5.1.15, 5.1.19, 5.1.21, 5.1.37, 5.1.40, and 5.1.42 from the selected Git
+5.0.6, 5.1.15, 5.1.19, 5.1.21, 5.1.37, 5.1.40, 5.1.42, and 6.0.24 from the selected Git
 ref. All have amd64 and arm64 builds except 4.3.6, which has only amd64.
 Older releases that only bundle Node 22 receive Node 24 for the forwarder; their
 application runtime stays unchanged.
 
 Set `push` to `false` for a build without publishing. When publishing all versions,
 each version gets its own image tag and `latest` points to the newest selected
-version (currently 5.1.42). You can also select one version or build a release tag;
+version (currently 6.0.24). You can also select one version or build a release tag;
 custom installer URLs require a single explicit version.
 
 ## Node.js security patch
