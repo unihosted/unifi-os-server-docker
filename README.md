@@ -40,6 +40,7 @@ services:
       - ./docker/uos:/var/lib/uosserver
       - ./docker/uos:/var/lib/unifi
       - ./docker/data/:/data
+      - ./docker/persistent:/persistent
       - ./docker/tmp:/tmp
       - ./docker/network-tmp:/var/opt/unifi/tmp
       - ./docker/journal:/var/log/journal
@@ -95,6 +96,18 @@ configs:
       e /var/opt/unifi/tmp/logs/remote - - - 14d
       e /tmp/.unifi-*/export-* - - - 14d
 ```
+
+## App updates
+
+UniFi OS keeps the app packages it installs, such as UniFi Network updates
+installed from the UniFi OS interface, in `/persistent`. The Compose example
+mounts `./docker/persistent` there so those updates survive container restarts and
+recreation. Without this volume, recreating the container brings back the app
+versions bundled in the image, which can be older than your existing database.
+
+To add the volume to an existing deployment, add the `./docker/persistent:/persistent`
+line to the `volumes` list and recreate the container. Then reinstall any app
+updates from the UniFi OS interface.
 
 ## Log and temporary storage
 

@@ -26,6 +26,7 @@ services:
       - ./docker/uos:/var/lib/uosserver
       - ./docker/uos:/var/lib/unifi
       - ./docker/data/:/data
+      - ./docker/persistent:/persistent
       - ./docker/tmp:/tmp
       - ./docker/network-tmp:/var/opt/unifi/tmp
       - ./docker/journal:/var/log/journal
