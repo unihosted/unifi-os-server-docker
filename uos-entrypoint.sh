@@ -88,6 +88,16 @@ case "$ARCH" in
         ;;
 esac
 
+# UniFi OS Server 6 prefixes the version with "v" and names the arm64
+# platform linux-arm64, matching its installer names.
+version="$APP_VERSION"
+if [[ "$UOS_SERVER_VERSION" == 6.* ]]; then
+    version="v${APP_VERSION#v}"
+    if [ "$ARCH" = arm64 ]; then
+        FIRMWARE_PLATFORM="linux-arm64"
+    fi
+fi
+
 log "Setting FIRMWARE_PLATFORM to $FIRMWARE_PLATFORM"
 log "Setting PRODUCT_NAME to $PRODUCT_NAME"
 log "Setting APP_MODEL to $APP_MODEL"
@@ -99,7 +109,7 @@ echo "$APP_MODEL" > /usr/lib/app_model
 
 # Protect Server mounts /usr/lib/version itself.
 if [ "$APP_MODEL" != "PROTECT_SERVER" ]; then
-    echo "$APP_MODEL.0000000.$APP_VERSION.0000000.000000.0000" > /usr/lib/version
+    echo "$APP_MODEL.0000000.$version.0000000.000000.0000" > /usr/lib/version
 fi
 
 # ---------------------------------------------------------------------------
@@ -128,6 +138,46 @@ fi
 # 4. Service log & data directories
 # ---------------------------------------------------------------------------
 
+# Set KEY=value in /etc/default/unifi, adding the line if it is missing.
+set_unifi_default() {
+    local key="$1" value="$2" file=/etc/default/unifi
+    if grep -q "^${key}=" "$file"; then
+        sed -i "s|^${key}=.*|${key}=${value}|" "$file"
+    else
+        echo "${key}=${value}" >> "$file"
+    fi
+}
+
+if [[ "$UOS_SERVER_VERSION" == 6.* ]]; then
+    # Keep the existing Docker volumes across the Trixie transition. UniFi
+    # Core now reads its previous firmware directory under /persistent.
+    if [ ! -e /persistent ]; then
+        mkdir -p /data/uos-persistent || exit 1
+        ln -sT /data/uos-persistent /persistent || exit 1
+    fi
+    mkdir -p /persistent/.config /data/unifi-core/firmware || exit 1
+    if [ ! -e /persistent/unifi-core ]; then
+        ln -s /data/unifi-core/firmware /persistent/unifi-core || exit 1
+    fi
+
+    # PostgreSQL's user ID changed in 6.x (10100 on 5.x). Give the existing
+    # cluster to the current postgres user whenever any file has another
+    # owner. Checking every start lets an interrupted pass finish on restart.
+    pg_cluster=/data/postgresql/14/main
+    if [ -d "$pg_cluster" ] && \
+       [ -n "$(find "$pg_cluster" ! -user postgres -print -quit)" ]; then
+        log "Changing PostgreSQL cluster ownership to postgres"
+        chown -hR postgres:postgres "$pg_cluster" || exit 1
+    fi
+
+    # Both Network and its MongoDB unit must use the existing Network volume.
+    if [ ! -d /var/lib/unifi ]; then
+        install -d -m 0750 -o unifi -g unifi /var/lib/unifi || exit 1
+    fi
+    set_unifi_default UNIFI_DATA_DIR /var/lib/unifi || exit 1
+    set_unifi_default UNIFI_MONGODB_DATA_DIR /var/lib/unifi/db || exit 1
+fi
+
 ensure_dir "/var/log/nginx"     "nginx:nginx"
 ensure_dir "/var/log/mongodb"   "mongodb:mongodb"
 ensure_dir "/var/log/rabbitmq"  "rabbitmq:rabbitmq"
@@ -150,8 +200,14 @@ set_unifi_property "system_ip" "$UOS_SYSTEM_IP"
 
 # MONGO_INTERNAL=true  → let the UniFi Network App manage its own mongod
 #                       (port 27117, dbpath /usr/lib/unifi/data/db)
-# MONGO_INTERNAL=false → use an external MongoDB (default, removes internal mongod)
+# MONGO_INTERNAL=false → use an external MongoDB (default)
 MONGO_INTERNAL="${MONGO_INTERNAL:-false}"
+
+# Neither mode needs the system mongodb.service at boot: the app starts its
+# own mongod when it needs one. Network 10.6 starts a local mongod through
+# systemd for its migration component even with an external MongoDB, so the
+# mongod binary must stay installed in both modes.
+rm -f /etc/systemd/system/multi-user.target.wants/mongodb.service
 
 if [ "$MONGO_INTERNAL" = "false" ]; then
     MONGO_HOST="${MONGO_HOST:-unifi-os-server-mongodb}"
@@ -176,11 +232,6 @@ if [ "$MONGO_INTERNAL" = "false" ]; then
     set_unifi_property "db.mongo.local" "false"
     set_unifi_property "db.mongo.uri" "${MONGO_URI}/ace?${MONGO_PARAMS}"
     set_unifi_property "statdb.mongo.uri" "${MONGO_URI}/ace_stat?${MONGO_PARAMS}"
-
-    if [ -f "/usr/bin/mongod" ]; then
-        log "Removing internal mongod binary"
-        rm -f /usr/bin/mongod
-    fi
 else
     log "Using internal MongoDB (managed by UniFi Network App)"
     set_unifi_property "db.mongo.local" "true"
@@ -189,10 +240,6 @@ else
     # a non-existent external instance.
     remove_unifi_property "db.mongo.uri"
     remove_unifi_property "statdb.mongo.uri"
-
-    # The app starts its own mongod on port 27117, so disable the
-    # system mongodb.service to avoid an unnecessary start/stop cycle.
-    rm -f /etc/systemd/system/multi-user.target.wants/mongodb.service
 fi
 
 # ---------------------------------------------------------------------------

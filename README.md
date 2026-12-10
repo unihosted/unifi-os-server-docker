@@ -128,6 +128,11 @@ uses external MongoDB, as in the Compose example; `"true"` uses UniFi Network's
 bundled MongoDB. For bundled MongoDB, remove the `unifi-os-server-mongodb` service
 and its `depends_on` entry.
 
+UniFi Network 10.6 and later also starts a local MongoDB for its migration
+component, so the image keeps the `mongod` binary in both modes. With
+`MONGO_INTERNAL=false`, Network still reads and writes its application data on the
+configured external MongoDB server.
+
 ## Container logs
 
 Several services run inside this image, each with its own log format. The log
