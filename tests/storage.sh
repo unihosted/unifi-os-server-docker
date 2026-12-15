@@ -64,5 +64,24 @@ done
 chown root /data/postgresql/14/apps/data/item
 prepare
 test "$(stat -c %U /data/postgresql/14/apps/data/item)" = postgres
+
+# A persistent log can outlive the postgres UID that created it.
+logs=/var/log/postgresql
+mkdir -p "$logs"
+active="$logs/postgresql-14-main.log"
+echo "existing entry" > "$active"
+touch "$logs/unrelated.log" "$active.1"
+ln -s unrelated.log "$logs/postgresql-link.log"
+chown 10100:adm "$active" "$logs/unrelated.log" "$active.1"
+chmod 0640 "$active"
+for attempt in 1 2; do
+    prepare
+    test "$(stat -c %U:%G:%a "$active")" = postgres:adm:640
+    runuser -u postgres -- sh -c 'echo "$2" >> "$1"' sh "$active" "$attempt"
+    test "$(stat -c %u "$logs/unrelated.log")" = 10100
+    test "$(stat -c %u "$active.1")" = 10100
+    test "$(stat -c %u "$logs/postgresql-link.log")" = 0
+done
+printf 'existing entry\n1\n2\n' | cmp - "$active"
 echo "Storage tests passed"
 TEST

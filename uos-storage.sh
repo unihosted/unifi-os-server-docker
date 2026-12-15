@@ -51,3 +51,10 @@ for cluster in /data/postgresql/*/*; do
     find "$cluster" -xdev -path "$cluster/.configured" -prune -o \
         \( ! -user postgres -o ! -group postgres \) -exec chown -h postgres:postgres {} +
 done
+
+# Upgrades can leave active logs owned by the previous postgres UID.
+# Keep the log group and mode intact, including access for log readers.
+if [[ -d /var/log/postgresql ]]; then
+    find /var/log/postgresql -xdev -type f -name 'postgresql-*.log' ! -user postgres \
+        -exec chown --no-dereference postgres {} +
+fi
