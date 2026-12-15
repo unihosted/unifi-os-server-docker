@@ -96,6 +96,36 @@ configs:
       e /tmp/.unifi-*/export-* - - - 14d
 ```
 
+## Upgrading to 6.0.24
+
+[UniFi OS Server 6.0.24](https://community.ui.com/releases/r/uosserver/6.0.24)
+includes Network 10.6.109. The build workflow keeps `latest` on 5.1.42.
+Use the explicit `:6.0.24` image tag once published.
+
+**Back up before upgrading.** Keep the original Network `system.properties`
+file with its database. When setup is incomplete, Network 10.6 can treat an
+existing database as new and clear it. The entrypoint uses the Network UUID
+in this file to recognize a previous installation and preserve its data.
+An explicit factory reset still takes precedence.
+
+Take a UniFi backup and a consistent snapshot of the mounted data and MongoDB
+storage. Change the main service's image tag in Compose, keeping the same
+volumes and MongoDB settings, then run
+
+```sh
+docker compose pull unifi-os-server
+docker compose up -d --no-deps unifi-os-server
+```
+
+On first start, the container copies Network files from `/var/lib/unifi` to
+`/data/unifi/data` if the destination is missing or empty. Allow enough space
+under `./docker/data` for a second copy, including the bundled database if used.
+The original files stay in `./docker/uos`. Subsequent writes go to the new
+directory. External MongoDB data stays on the configured server.
+
+Each start checks PostgreSQL cluster ownership and repairs mismatches. To roll
+back, restore the pre-upgrade data and matching image together.
+
 ## Log and temporary storage
 
 Compose stores temporary exports in `./docker/tmp`, remote device logs in
@@ -127,6 +157,9 @@ The `MONGO_INTERNAL` environment variable selects the mode: `"false"` (default)
 uses external MongoDB, as in the Compose example; `"true"` uses UniFi Network's
 bundled MongoDB. For bundled MongoDB, remove the `unifi-os-server-mongodb` service
 and its `depends_on` entry.
+
+On 6.0.24, Network also runs a local MongoDB service for migrations when
+`MONGO_INTERNAL=false`. Application data still uses the external database.
 
 ## Container logs
 

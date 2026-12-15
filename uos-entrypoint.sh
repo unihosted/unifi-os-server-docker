@@ -64,7 +64,7 @@ if [ ! -f /data/uos_uuid ]; then
         UUID=$(cat /proc/sys/kernel/random/uuid)
 
         # Spoof a v5 UUID
-        UOS_UUID=$(echo $UUID | sed s/./5/15)
+        UOS_UUID="${UUID:0:14}5${UUID:15}"
         log "Setting UUID to $UOS_UUID"
         echo "$UOS_UUID" > /data/uos_uuid
     fi
@@ -88,6 +88,14 @@ case "$ARCH" in
         ;;
 esac
 
+firmware_version="$APP_VERSION"
+if [[ "$UOS_SERVER_VERSION" == 6.* ]]; then
+    firmware_version="v${APP_VERSION#v}"
+    if [ "$ARCH" = arm64 ]; then
+        FIRMWARE_PLATFORM="linux-arm64"
+    fi
+fi
+
 log "Setting FIRMWARE_PLATFORM to $FIRMWARE_PLATFORM"
 log "Setting PRODUCT_NAME to $PRODUCT_NAME"
 log "Setting APP_MODEL to $APP_MODEL"
@@ -99,7 +107,7 @@ echo "$APP_MODEL" > /usr/lib/app_model
 
 # Protect Server mounts /usr/lib/version itself.
 if [ "$APP_MODEL" != "PROTECT_SERVER" ]; then
-    echo "$APP_MODEL.0000000.$APP_VERSION.0000000.000000.0000" > /usr/lib/version
+    echo "$APP_MODEL.0000000.$firmware_version.0000000.000000.0000" > /usr/lib/version
 fi
 
 # ---------------------------------------------------------------------------
@@ -128,6 +136,13 @@ fi
 # 4. Service log & data directories
 # ---------------------------------------------------------------------------
 
+if [[ "$UOS_SERVER_VERSION" == 6.* ]]; then
+    /bin/bash /root/uos-storage.sh || exit 1
+    UNIFI_SYSTEM_PROPERTIES="/data/unifi/data/system.properties"
+else
+    UNIFI_SYSTEM_PROPERTIES="/var/lib/unifi/system.properties"
+fi
+
 ensure_dir "/var/log/nginx"     "nginx:nginx"
 ensure_dir "/var/log/mongodb"   "mongodb:mongodb"
 ensure_dir "/var/log/rabbitmq"  "rabbitmq:rabbitmq"
@@ -145,12 +160,11 @@ if [ -z "${UOS_SYSTEM_IP}" ]; then
     log "ERROR: UOS_SYSTEM_IP is required but not set"
     exit 1
 fi
-UNIFI_SYSTEM_PROPERTIES="/var/lib/unifi/system.properties"
 set_unifi_property "system_ip" "$UOS_SYSTEM_IP"
 
 # MONGO_INTERNAL=true  → let the UniFi Network App manage its own mongod
 #                       (port 27117, dbpath /usr/lib/unifi/data/db)
-# MONGO_INTERNAL=false → use an external MongoDB (default, removes internal mongod)
+# MONGO_INTERNAL=false → use an external MongoDB (default)
 MONGO_INTERNAL="${MONGO_INTERNAL:-false}"
 
 if [ "$MONGO_INTERNAL" = "false" ]; then
@@ -177,7 +191,9 @@ if [ "$MONGO_INTERNAL" = "false" ]; then
     set_unifi_property "db.mongo.uri" "${MONGO_URI}/ace?${MONGO_PARAMS}"
     set_unifi_property "statdb.mongo.uri" "${MONGO_URI}/ace_stat?${MONGO_PARAMS}"
 
-    if [ -f "/usr/bin/mongod" ]; then
+    # Network 10.6 starts unifi-mongodb for its migration service even when
+    # the application databases live on the external server.
+    if [ ! -f /lib/systemd/system/unifi-mongodb.service ] && [ -f /usr/bin/mongod ]; then
         log "Removing internal mongod binary"
         rm -f /usr/bin/mongod
     fi
@@ -193,6 +209,10 @@ else
     # The app starts its own mongod on port 27117, so disable the
     # system mongodb.service to avoid an unnecessary start/stop cycle.
     rm -f /etc/systemd/system/multi-user.target.wants/mongodb.service
+fi
+
+if [[ "$UOS_SERVER_VERSION" == 6.* ]]; then
+    chown unifi:unifi "$UNIFI_SYSTEM_PROPERTIES" || exit 1
 fi
 
 # ---------------------------------------------------------------------------
