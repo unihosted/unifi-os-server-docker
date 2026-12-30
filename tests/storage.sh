@@ -83,5 +83,25 @@ for attempt in 1 2; do
     test "$(stat -c %u "$logs/postgresql-link.log")" = 0
 done
 printf 'existing entry\n1\n2\n' | cmp - "$active"
+
+# Cached packages newer than the image rootfs must trigger ubnt-dpkg-restore.
+codename=$(. /etc/os-release && printf '%s' "$VERSION_CODENAME")
+mkdir -p "/persistent/dpkg/$codename/actions" "/persistent/dpkg/$codename/packages"
+echo unpack > "/persistent/dpkg/$codename/actions/unifi"
+make_deb() {
+    local ver="$1" out="$2" tmp
+    tmp=$(mktemp -d)
+    mkdir -p "$tmp/DEBIAN"
+    printf 'Package: unifi\nVersion: %s\nArchitecture: all\nMaintainer: test\nDescription: test\n' "$ver" > "$tmp/DEBIAN/control"
+    dpkg-deb --build "$tmp" "$out" >/dev/null
+    rm -rf "$tmp"
+}
+rm -f /boot/.fwupdate
+make_deb "1.0.0-1" "/persistent/dpkg/$codename/packages/unifi_1.0.0-1_all.deb"
+prepare
+test ! -e /boot/.fwupdate
+make_deb "99.0.0-1" "/persistent/dpkg/$codename/packages/unifi_99.0.0-1_all.deb"
+prepare
+test -f /boot/.fwupdate
 echo "Storage tests passed"
 TEST

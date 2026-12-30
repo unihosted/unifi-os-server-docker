@@ -122,6 +122,11 @@ SERVICE=/rootfs/lib/systemd/system/unifi.service
 grep -q '^ExecStart=/usr/bin/java ' "$SERVICE"
 sed -i 's|^ExecStart=/usr/bin/java |ExecStart=/usr/bin/java -XX:-UseBASE64Intrinsics |' "$SERVICE"
 grep -q '^ExecStart=/usr/bin/java -XX:-UseBASE64Intrinsics ' "$SERVICE"
+install -d -m 0755 /rootfs/etc/systemd/system/ubnt-dpkg-restore.service.d
+cat <<'DROPIN' > /rootfs/etc/systemd/system/ubnt-dpkg-restore.service.d/90-java4shell.conf
+[Service]
+ExecStartPost=/bin/bash -ec 'S=/lib/systemd/system/unifi.service; if grep -q "^ExecStart=/usr/bin/java " "$S" && ! grep -q -- "-XX:-UseBASE64Intrinsics" "$S"; then sed -i "s|^ExecStart=/usr/bin/java |ExecStart=/usr/bin/java -XX:-UseBASE64Intrinsics |" "$S" && systemctl daemon-reload; fi'
+DROPIN
 PATCH_JAVA
 
 COPY uos-entrypoint.sh uos-storage.sh /rootfs/root/

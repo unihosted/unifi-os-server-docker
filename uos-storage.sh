@@ -58,3 +58,38 @@ if [[ -d /var/log/postgresql ]]; then
     find /var/log/postgresql -xdev -type f -name 'postgresql-*.log' ! -user postgres \
         -exec chown --no-dereference postgres {} +
 fi
+
+# Trigger ubnt-dpkg-restore on same-version container recreates when a cached
+# package on /persistent is newer than (or absent from) the image rootfs.
+codename=$(. /etc/os-release 2>/dev/null && printf '%s' "${VERSION_CODENAME:-}")
+actions_dir="/persistent/dpkg/${codename}/actions"
+packages_dir="/persistent/dpkg/${codename}/packages"
+if [[ -n "$codename" && -d "$actions_dir" && -d "$packages_dir" ]]; then
+    needs_restore=0
+    for action_file in "$actions_dir"/*; do
+        [[ -f "$action_file" ]] || continue
+        action=$(tr -d '[:space:]' < "$action_file" 2>/dev/null || true)
+        [[ "$action" == "unpack" || "$action" == "install" ]] || continue
+        pkg=${action_file##*/}
+        installed=$(dpkg-query -W -f='${Status}\t${Version}\n' "$pkg" 2>/dev/null || true)
+        installed_ver=""
+        if [[ "$installed" == "install ok installed"$'\t'* ]]; then
+            installed_ver=${installed#*$'\t'}
+        fi
+        for deb in "$packages_dir"/*.deb; do
+            [[ -f "$deb" ]] || continue
+            deb_pkg=$(dpkg-deb -f "$deb" Package 2>/dev/null || true)
+            [[ "$deb_pkg" == "$pkg" ]] || continue
+            deb_ver=$(dpkg-deb -f "$deb" Version 2>/dev/null || true)
+            [[ -n "$deb_ver" ]] || continue
+            if [[ -z "$installed_ver" ]] || dpkg --compare-versions "$deb_ver" gt "$installed_ver"; then
+                needs_restore=1
+                break 2
+            fi
+        done
+    done
+    if [[ "$needs_restore" -eq 1 ]]; then
+        mkdir -p /boot
+        touch /boot/.fwupdate
+    fi
+fi
