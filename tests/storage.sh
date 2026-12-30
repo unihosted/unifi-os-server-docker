@@ -1,7 +1,7 @@
 #!/bin/bash
 # Exercise the packaged migration in a disposable container without host mounts.
 set -eu
-docker run --rm -i --entrypoint /bin/bash "${1:-unifi-os-server-docker:6.0.24}" -eu <<'TEST'
+docker run --rm -i --entrypoint /bin/bash "${1:-unifi-os-server-docker:6.0.27}" -eu <<'TEST'
 prepare() { bash /root/uos-storage.sh; }
 old=/var/lib/unifi
 new=/data/unifi/data

@@ -10,8 +10,8 @@
 FROM ubuntu:22.04 AS extractor
 
 ARG TARGETARCH
-ARG INSTALLER_URL_AMD64="https://fw-download.ubnt.com/data/unifi-os-server/e092-linux-x64-6.0.24-505c8a4f-4ea0-58f5-8d6b-51c934151388.24-x64"
-ARG INSTALLER_URL_ARM64="https://fw-download.ubnt.com/data/unifi-os-server/35c8-linux-arm64-6.0.24-9879694c-4a03-5aaf-97fd-5882a7b19704.24-arm64"
+ARG INSTALLER_URL_AMD64="https://fw-download.ubnt.com/data/unifi-os-server/dfa9-linux-x64-6.0.27-e48ba1cc-6d25-52a0-a95b-bc97d6e517cf.27-x64"
+ARG INSTALLER_URL_ARM64="https://fw-download.ubnt.com/data/unifi-os-server/3188-linux-arm64-6.0.27-a34e82ac-72b9-50dd-8838-8573d64865e0.27-arm64"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         binwalk jq p7zip-full curl ca-certificates xz-utils \
@@ -135,7 +135,7 @@ FROM scratch
 
 COPY --from=extractor /rootfs /
 
-ARG UOS_SERVER_VERSION="6.0.24"
+ARG UOS_SERVER_VERSION="6.0.27"
 
 ENV UOS_SERVER_VERSION="${UOS_SERVER_VERSION}" \
     APP_VERSION="${UOS_SERVER_VERSION}" \

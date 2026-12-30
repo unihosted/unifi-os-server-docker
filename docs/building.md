@@ -17,22 +17,22 @@ builds and publishing.
 
 Every version uses the same Dockerfile, entrypoint, and log forwarder. The
 `build-image` workflow defaults to `uos_server_version: all`, rebuilding 4.3.6,
-5.0.6, 5.1.15, 5.1.19, 5.1.21, 5.1.37, 5.1.40, 5.1.42, and 6.0.24 from the selected Git
+5.0.6, 5.1.15, 5.1.19, 5.1.21, 5.1.37, 5.1.40, 5.1.42, 6.0.24, and 6.0.27 from the selected Git
 ref. All have amd64 and arm64 builds except 4.3.6, which has only amd64.
 Older releases that only bundle Node 22 receive Node 24 for the forwarder; their
 application runtime stays unchanged.
 
-Local builds default to 6.0.24. Run `docker build -t unifi-os-server-docker:6.0.24 .`
+Local builds default to 6.0.27. Run `docker build -t unifi-os-server-docker:6.0.27 .`
 to build for the host architecture.
 
 Set `push` to `false` for a workflow build without publishing. Each published
 version gets its own tag. Only `LATEST_VERSION` (5.1.42) also updates `latest`,
-so users can [prepare for the 6.0.24 upgrade](../README.md#upgrading-to-6024).
+so users can [prepare for the 6.0.27 upgrade](../README.md#upgrading-to-6027).
 Custom installer URLs require a single explicit version.
 
 ## Testing 6.x storage changes
 
-After building the image, run `bash tests/storage.sh unifi-os-server-docker:6.0.24`.
+After building the image, run `bash tests/storage.sh unifi-os-server-docker:6.0.27`.
 The test uses a disposable container with no host data mounted. It checks the
 import of Network settings and bundled database files, a failed copy and retry,
 preservation of existing data, and ownership repairs across PostgreSQL clusters.
@@ -43,7 +43,7 @@ image tags to the test script. For example, on ARM64 run
 
 ```sh
 old=ghcr.io/unihosted/unifi-os-server-docker:5.1.42-arm64
-new=unifi-os-server-docker:6.0.24
+new=unifi-os-server-docker:6.0.27
 bash tests/upgrade.sh "$old" "$new" external
 bash tests/upgrade.sh "$old" "$new" internal
 ```
@@ -71,7 +71,7 @@ compression/decompression inside the extracted rootfs. Releases that bundle
 Node 22 receive Node 24 for the log forwarder while retaining their application
 runtime.
 
-6.0.24 already bundles Node 24.22.1. The build applies the same pinned binary
+6.0.24 and later already bundle Node 24.22.1. The build applies the same pinned binary
 to all releases. Debian package metadata shows the original version, so check
 the binary with `docker exec unifi-os-server /usr/bin/node24 --version`.
 An in-container package update can overwrite the binary. Deploy rebuilt images

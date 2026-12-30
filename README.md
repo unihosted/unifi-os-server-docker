@@ -96,11 +96,11 @@ configs:
       e /tmp/.unifi-*/export-* - - - 14d
 ```
 
-## Upgrading to 6.0.24
+## Upgrading to 6.0.27
 
-[UniFi OS Server 6.0.24](https://community.ui.com/releases/r/uosserver/6.0.24)
+[UniFi OS Server 6.0.27](https://community.ui.com/releases/r/uosserver/6.0.27)
 includes Network 10.6.109. The build workflow keeps `latest` on 5.1.42.
-Use the explicit `:6.0.24` image tag once published.
+Use the explicit `:6.0.27` image tag once published.
 
 **Back up before upgrading.** Keep the original Network `system.properties`
 file with its database. When setup is incomplete, Network 10.6 can treat an
@@ -158,7 +158,7 @@ uses external MongoDB, as in the Compose example; `"true"` uses UniFi Network's
 bundled MongoDB. For bundled MongoDB, remove the `unifi-os-server-mongodb` service
 and its `depends_on` entry.
 
-On 6.0.24, Network also runs a local MongoDB service for migrations when
+On 6.x, Network also runs a local MongoDB service for migrations when
 `MONGO_INTERNAL=false`. Application data still uses the external database.
 
 ## Container logs
