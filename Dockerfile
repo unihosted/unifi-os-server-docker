@@ -113,6 +113,62 @@ chroot /rootfs /usr/bin/node24 --openssl-legacy-provider -e '
 rm -rf /build/node-patch "$ARCHIVE"
 PATCH_NODE
 
+# Upgrade bundled UniFi Network 10.6.109 -> 10.6.111 on Debian 13 (Trixie)
+# images so 5.x hosts already on Official 10.6.111 upgrade cleanly without a
+# Network downgrade. Runs before PATCH_JAVA so unifi.service keeps the fix.
+RUN /bin/bash <<'PATCH_UNIFI'
+set -euo pipefail
+
+CODENAME=$(. /rootfs/etc/os-release 2>/dev/null && printf '%s' "${VERSION_CODENAME:-}")
+[ "$CODENAME" = "trixie" ] || exit 0
+
+TARGET_VER="10.6.111-36015-1"
+CURRENT_VER=$(chroot /rootfs dpkg-query -W -f='${Version}' unifi 2>/dev/null || true)
+[[ "$CURRENT_VER" == 10.6.* ]] || exit 0
+if chroot /rootfs dpkg --compare-versions "$CURRENT_VER" ge "$TARGET_VER"; then
+    exit 0
+fi
+
+case "$TARGETARCH" in
+    amd64)
+        UNIFI_URL="https://fw-download.ubnt.com/data/unifi/1e9b-uos-deb13-amd64-10.6.111-36015-1-53062a91-7366-4508-867b-0fd66d1e3522.deb"
+        UNIFI_SHA256="067bdb748190fa1b32ef29d12c8b185ac7a9fdcd3857c5538d49d3fb7efd1ae9"
+        ;;
+    arm64)
+        UNIFI_URL="https://fw-download.ubnt.com/data/unifi/f544-uos-deb13-arm64-10.6.111-36015-1-d212656c-6522-4037-85ad-3b96f642756f.deb"
+        UNIFI_SHA256="067bdb748190fa1b32ef29d12c8b185ac7a9fdcd3857c5538d49d3fb7efd1ae9"
+        ;;
+    *) echo "Unsupported UniFi Network architecture: $TARGETARCH" >&2; exit 1 ;;
+esac
+
+DEB="/rootfs/tmp/unifi-${TARGET_VER}.deb"
+curl -fL --retry 5 --retry-delay 2 -o "$DEB" "$UNIFI_URL"
+echo "${UNIFI_SHA256}  ${DEB}" | sha256sum -c -
+
+POLICY="/rootfs/usr/sbin/policy-rc.d"
+DPKG_CFG_DIR="/rootfs/etc/dpkg/dpkg.cfg.d"
+DPKG_CFG_BAK="/build/dpkg.cfg.d.bak"
+cleanup() {
+    rm -f "$POLICY" "$DEB"
+    if [ -d "$DPKG_CFG_BAK" ]; then
+        rm -rf "$DPKG_CFG_DIR"
+        mv "$DPKG_CFG_BAK" "$DPKG_CFG_DIR"
+    fi
+}
+trap cleanup EXIT
+printf '#!/bin/sh\nexit 101\n' > "$POLICY"
+chmod 0755 "$POLICY"
+if [ -d "$DPKG_CFG_DIR" ]; then
+    mv "$DPKG_CFG_DIR" "$DPKG_CFG_BAK"
+    mkdir -p "$DPKG_CFG_DIR"
+fi
+
+DEBIAN_FRONTEND=noninteractive DEBIAN_PRIORITY=critical SKIP_DPKG_CACHE=yes \
+    chroot /rootfs dpkg -i --force-unsafe-io "/tmp/unifi-${TARGET_VER}.deb"
+
+test "$(chroot /rootfs dpkg-query -W -f='${Status} ${Version}' unifi)" = "install ok installed ${TARGET_VER}"
+PATCH_UNIFI
+
 # Temporary Java4Shell (CVE-2026-114938) mitigation for UniFi Network.
 # Patch the actual systemd command so existing UNIFI_JVM_OPTS remain intact.
 # Fail closed if a future installer changes the service's Java invocation.
